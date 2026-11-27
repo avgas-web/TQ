@@ -29,17 +29,6 @@ import { wizardClickToGeo } from "../../utils/mapGeoPick";
 import { findBuildingAt, type BuildingInfo } from "../../utils/buildingLookup";
 import BuildingPopupCard from "./BuildingPopupCard";
 
-/**
- * Подложка режима мастера — ТОЧНО как в эталонном Leaflet-коде
- * («Анализ рельефа и высоты зданий»): единственный слой OpenTopoMap,
- * maxZoom 17, та же атрибуция.
- */
-export const WIZARD_TILE_URL =
-  "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png";
-export const WIZARD_TILE_MAX_ZOOM = 17;
-export const WIZARD_TILE_ATTRIBUTION =
-  "Map data: © OpenStreetMap contributors, SRTM | Map style: © OpenTopoMap (CC-BY-SA)";
-
 /** Короткие подписи переключателя: берятся из реестра рабочих провайдеров. */
 const SERVER_SHORT_LABELS: Record<TileServerId, string> = {
   esri: "🛰 Esri",
