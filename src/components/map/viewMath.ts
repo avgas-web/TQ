@@ -132,6 +132,10 @@ export function sanitizeSavedView(
 ): ViewState | null {
   if (!v) return null;
   if (curKey && savedKey !== curKey) return null;
+  // Инвариант §4: offsets тоже обязаны быть конечными — NaN/Infinity offset
+  // даёт «белый экран» с валидным зумом (санация применялась только к scale/z).
+  if (!Number.isFinite(v.offsetX) || !Number.isFinite(v.offsetY)) return null;
+  if (!Number.isFinite(v.scale) || v.scale <= 0) return null;
   const z = zoomOfView(v.scale, v.z0 ?? ZOOM_REF);
   if (!Number.isFinite(z) || z < MIN_ZOOM - 1 || z > MAX_ZOOM + 2) return null;
   return v;

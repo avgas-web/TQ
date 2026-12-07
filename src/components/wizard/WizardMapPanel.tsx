@@ -40,6 +40,32 @@ const SERVER_SHORT_LABELS: Record<TileServerId, string> = {
   cyclosm: "🚴 Cyclo",
 };
 
+/** T6: синхронизация высоты панели мастера с dynamic viewport (dvh).
+ *  Инлайн-стиль остаётся на calc(100vh − Npx) — гарантированно валидном и
+ *  парсится в тестовых средах; здесь тот же расчёт через dvh пишется напрямую
+ *  в style.height при каждом resize визуального viewport (показ/скрытие
+ *  адресной строки на мобильных). Если dvh не поддерживается движком —
+ *  присваивание игнорируется, базис остаётся vh. Никаких новых таймеров:
+ *  только слушатель visualViewport.resize с корректным removeEventListener. */
+function useDvhHeightSync(
+  ref: React.RefObject<HTMLDivElement | null>,
+  minusPx: number,
+): void {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return; // desktop / среда без visualViewport — остаёмся на vh
+    const apply = (): void => {
+      const el = ref.current;
+      if (!el) return;
+      // Попытка записи dvh; при неподдержке браузер молча игнорирует значение
+      el.style.height = `calc(${Math.round(vv.height + vv.offsetTop)}px - ${minusPx}px)`;
+    };
+    apply();
+    vv.addEventListener("resize", apply);
+    return () => vv.removeEventListener("resize", apply);
+  }, [ref, minusPx]);
+}
+
 /** Панель переключения бесплатных XYZ-подложек + статус ключевых провайдеров.
  *  Список = рабочие серверы аудита (TILE_SERVER_ORDER); 2ГИС удалён полностью. */
 const ProviderSwitcher: React.FC = () => {
@@ -139,6 +165,8 @@ const MapPanelBody: React.FC<{
     building: BuildingInfo;
   } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  // T6: синхронизация высоты контейнера карты с визуальным viewport (мобильные)
+  useDvhHeightSync(containerRef, 320);
   // ФАЗА 4.3 (аудит): гонка Overpass-запросов. Каждому клику соответствует
   // монотонный requestId + AbortController предыдущего запроса:
   //  • новый клик ОТМЕНЯЕТ незавершённый предыдущий поиск (нет лишних
@@ -293,7 +321,11 @@ const MapPanelBody: React.FC<{
           чтобы панель реально получала эту высоту внутри flex-колонки, а не
           схлопывалась до содержимого. */}
       <div
+        ref={containerRef}
         className="relative w-full min-h-[280px] flex-1 basis-auto overflow-hidden"
+        // T6: базис высоты — vh (гарантированно парсится в т.ч. jsdom/happy-dom).
+        // На мобильных useDvhHeightSync переписывает height по visualViewport
+        // (dynamic viewport, устойчивость к адресной строке) без новых таймеров.
         style={{ height: "calc(100vh - 320px)" }}
         data-testid="wizard-map-container"
         onClickCapture={handleMapClick}
@@ -362,6 +394,10 @@ function useEnsureTileMap(): void {
 
 export function WizardMapPanel({ hint, onMapLoaded }: WizardMapPanelProps) {
   useEnsureTileMap();
+  // T6: внешняя панель тоже синхронизируется с visualViewport (минус шапка
+  // и футер мастера ≈ 300px), инлайн-базис остаётся vh.
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDvhHeightSync(panelRef, 300);
   // ── «ЭКРАН В ЭКРАНЕ» (требование пользователя) ────────────────────────────
   // Раньше окно порталось в document.body как fixed inset-1 — оно закрывало
   // ВЕСЬ экран и перекрывало данные этапов. Теперь панель встраивается в
@@ -373,6 +409,7 @@ export function WizardMapPanel({ hint, onMapLoaded }: WizardMapPanelProps) {
   // через calc(100vh - Npx) внутреннего контейнера + min-h в пикселях.
   return (
     <div
+      ref={panelRef}
       className="relative flex min-h-[340px] w-full flex-1 basis-auto flex-col overflow-hidden rounded-lg border border-cyan-700/60 bg-slate-950 shadow-lg"
       style={{ height: "calc(100vh - 300px)" }}
       data-testid="wizard-map-panel"
