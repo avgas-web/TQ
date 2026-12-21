@@ -106,6 +106,12 @@ export function hasViewPublisher(): boolean {
   return viewPublisherId !== null;
 }
 
+/** Текущий id владельца слота (или null). Нужен экземпляру-владельцу, чтобы
+ *  обнаружить перехват своего владельчества более приоритетным инстансом. */
+export function peekViewPublisherId(): number | null {
+  return viewPublisherId;
+}
+
 /** Тест-хук: полный сброс регистра (между тестами). */
 export function resetViewPublisherRegistry(): void {
   viewPublisherId = null;
