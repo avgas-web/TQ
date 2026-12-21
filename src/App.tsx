@@ -529,7 +529,8 @@ const App: React.FC = () => {
             }
             style={isMobile ? { height: 350 } : undefined}
           >
-            <MapCanvas />
+            {/* T5: основная карта — привилегированный публикатор зеркала 'tq-view' */}
+            <MapCanvas isPrimaryViewPublisher />
 
             {/* Help overlay */}
             {!project.map && (

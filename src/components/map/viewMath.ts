@@ -74,7 +74,49 @@ export function readSavedView(): ViewState | null {
   }
 }
 
-/** Запись вида в localStorage (частые записи троттлятся rAF-скобкой в компоненте). */
+/** Запись вида в localStorage (частые записи троттлятся rAF-скобкой в компоненте).
+ *  T5 (страж публикаторов): зеркало 'tq-view' читается мастером (wizardClickToGeo)
+ *  как источник истины вида, но MapCanvas монтируется в нескольких экземплярах
+ *  (основная карта + панель мастера; в dev — жёсткий дублирующий рендер).
+ *  Без стража второй инстанс писал бы в зеркало СВОЙ вид (свою канвас-высоту,
+ *  свой offset), и клики мастера конвертировались бы по чужому виду.
+ *  Регистр публикует только ПЕРВЫЙ живой публикатор-владелец; остальные —
+ *  наблюдатели (запись игнорируется). release() вызывается в unmount-эффекте. */
+let viewPublisherId: number | null = null;
+let viewPublisherSeq = 0;
+
+/** Зарегистрироваться как публикатор зеркала вида. Возвращает id владельца или
+ *  null, если публикатор уже занят (тогда экземпляр НЕ должен писать зеркало).
+ *  `force=true` — безусловный перехват владельчества (используется основной
+ *  картой App, у которой приоритет выше панели мастера). */
+export function acquireViewPublisher(force = false): number | null {
+  if (viewPublisherId !== null && !force) return null;
+  viewPublisherId = ++viewPublisherSeq;
+  return viewPublisherId;
+}
+
+/** Отписка публикатора (unmount). Освобождает слот только если это всё ещё
+ *  тот же владелец (защита от «новый успел перехватить, старый освобождает»). */
+export function releaseViewPublisher(id: number): void {
+  if (viewPublisherId === id) viewPublisherId = null;
+}
+
+/** Есть ли сейчас живой публикатор (dev-диагностика / тесты). */
+export function hasViewPublisher(): boolean {
+  return viewPublisherId !== null;
+}
+
+/** Текущий id владельца слота (или null). Нужен экземпляру-владельцу, чтобы
+ *  обнаружить перехват своего владельчества более приоритетным инстансом. */
+export function peekViewPublisherId(): number | null {
+  return viewPublisherId;
+}
+
+/** Тест-хук: полный сброс регистра (между тестами). */
+export function resetViewPublisherRegistry(): void {
+  viewPublisherId = null;
+}
+
 export function writeSavedView(v: ViewState): void {
   try {
     localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify(v));

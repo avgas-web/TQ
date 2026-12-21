@@ -69,6 +69,9 @@ import {
   sanitizeView,
   readSavedView,
   writeSavedView,
+  acquireViewPublisher,
+  releaseViewPublisher,
+  peekViewPublisherId,
   DEFAULT_TILE_MAP_ZOOM,
   SPB_GEO_CONST,
   spbFallbackView,
@@ -98,9 +101,18 @@ export interface MapCanvasProps {
   /** Публикует флаг фактической загрузки подложки (тайлы или растр) наружу —
    *  Мастер блокирует постановку точек, пока карта не готова (mapReadiness). */
   onMapLoaded?: (loaded: boolean) => void;
+  /** T5: этот экземпляр — основной публикатор зеркала вида 'tq-view'
+   *  (передаётся из App). Если слот свободен — захватывает его без боя;
+   *  если занят другим живым экземпляром — перехватывает (force), а прежний
+   *  владелец деградирует в наблюдателя. Панели мастера (по умолчанию false)
+   *  пишут зеркало только если публикатора нет вовсе. */
+  isPrimaryViewPublisher?: boolean;
 }
 
-const MapCanvas: React.FC<MapCanvasProps> = ({ onMapLoaded }) => {
+const MapCanvas: React.FC<MapCanvasProps> = ({
+  onMapLoaded,
+  isPrimaryViewPublisher = false,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapImageRef = useRef<HTMLImageElement | null>(null);
@@ -622,7 +634,51 @@ const MapCanvas: React.FC<MapCanvasProps> = ({ onMapLoaded }) => {
   // Зеркало вида в localStorage: запись троттлится rAF-скобкой (по кадру),
   // чтобы drag-панорама не писала JSON на каждый mousemove.
   const saveViewRafRef = useRef(0);
+  // ── T5: страж публикаторов зеркала 'tq-view' ────────────────────────────
+  // id владельца слота в модульном регистре viewMath (null = не владелец).
+  const viewPublisherIdRef = useRef<number | null>(null);
+  // Актуальное значение пропа для writeMirrorNow (стабильный useCallback []):
+  // effect ниже обновляет ref на каждом изменении и пересогласует владельчество.
+  const isPrimaryViewPublisherRef = useRef(isPrimaryViewPublisher);
+  useEffect(() => {
+    isPrimaryViewPublisherRef.current = isPrimaryViewPublisher;
+    if (isPrimaryViewPublisher) {
+      // Первичная карта — безусловный перехват слота (см. acquireViewPublisher).
+      viewPublisherIdRef.current = acquireViewPublisher(true);
+    } else if (viewPublisherIdRef.current === null) {
+      // Панель мастера: публикуем зеркало, только если слот свободен
+      // (например, MapCanvas смонтирован изолированно — тесты / нет основной карты).
+      viewPublisherIdRef.current = acquireViewPublisher(false);
+    }
+    return () => {
+      const id = viewPublisherIdRef.current;
+      if (id !== null) {
+        releaseViewPublisher(id);
+        viewPublisherIdRef.current = null;
+      }
+    };
+  }, [isPrimaryViewPublisher]);
   const writeMirrorNow = useCallback((): void => {
+    // Страж: зеркало вида — источник истины для wizardClickToGeo. Публикует
+    // его ТОЛЬКО один живой экземпляр MapCanvas. Первичная карта (prop
+    // isPrimaryViewPublisher) при маунте перехватывает владельчество (force),
+    // прежний владелец деградирует в наблюдателя ниже. Не-первичные панели
+    // пишут только если владеют слотом; если слот угнан (например, App
+    // перемонтировал свою карту) — запись пропускается и статус пересчитывается.
+    if (
+      !isPrimaryViewPublisherRef.current &&
+      viewPublisherIdRef.current !== null
+    ) {
+      if (viewPublisherIdRef.current !== peekViewPublisherId()) {
+        viewPublisherIdRef.current = null;
+      }
+    }
+    if (
+      !isPrimaryViewPublisherRef.current &&
+      viewPublisherIdRef.current === null
+    ) {
+      return;
+    }
     const v = viewRef.current ?? NEUTRAL_VIEW;
     if (!v) return;
     // ФИКС «не удалось определить размер карты» (привязка кликов): зеркало
