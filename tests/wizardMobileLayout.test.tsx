@@ -80,6 +80,11 @@ describe("T7: circuit breaker зависшей загрузки — только
   // полная блокировка CDN (ни одного завершения ≥ 5 c при pending>0) → оверлей
   // появляется, кнопка «Попробовать снова» снимает его и перезапускает pump.
   it("медленные, но завершающиеся тайлы → оверлей НЕ показан; полная тишина → оверлей + retry", async () => {
+    // T2 перевёл MapCanvas на модульный tileCache.acquireTile, который вызывает
+    // startTileLoad из ЕДИНОГО экземпляра модуля openStreetMap. Присваивание
+    // свойства namespace-объекту в ESM запрещено (только getter), поэтому
+    // подмена делается через vi.spyOn(osm, "startTileLoad") — vitest переопределяет
+    // экспорт через Object.defineProperty и spy виден всем импортёрам.
     vi.useFakeTimers();
     const osm = await import("../src/utils/openStreetMap");
     const origStart = osm.startTileLoad;
@@ -103,21 +108,26 @@ describe("T7: circuit breaker зависшей загрузки — только
       // mode==='hang': вообще без завершения (в пределах теста) — реальный stall
       return { done, cancel: () => {}, settled: false };
     });
-    // @ts-expect-error — тестовая заглушка сигнатуры startTileLoad
-    osm.startTileLoad = spy;
+    // Тестовая заглушка startTileLoad: vitest снимает read-only ограничение
+    // ESM-экспортов через defineProperty (spyOn), в отличие от прямого присваивания.
+    const loadSpy = vi
+      .spyOn(osm, "startTileLoad")
+      .mockImplementation(spy as unknown as typeof osm.startTileLoad);
 
     const mapStore = await import("../src/store/useMapStore");
     const { useMissionWizardStore } =
       await import("../src/store/useMissionWizardStore");
     useMissionWizardStore.getState().setUiMode?.("wizard");
     const st = mapStore.useMapStore.getState();
-    st.setMap({
+    // setMap/setMapLoaded в сторе нет: карта ставится через loadMap, флаг
+    // готовности — через publishMapLoaded (двухстадийная публикация mapLoaded).
+    st.loadMap({
       id: "t7",
       name: "T7",
       type: "osm",
       bounds: { north: 60, south: 59.8, west: 29.9, east: 30.6 },
     } as any);
-    st.setMapLoaded(true);
+    st.publishMapLoaded(true);
 
     const MapCanvasMod = await import("../src/components/MapCanvas");
     const { render, screen, act } = await import("@testing-library/react");
@@ -170,7 +180,8 @@ describe("T7: circuit breaker зависшей загрузки — только
       expect(screen.queryByTestId("map-tile-stall-overlay")).toBeNull();
     }
 
-    osm.startTileLoad = origStart;
+    loadSpy.mockRestore();
+    void origStart; // исходный экспорт сохранён только для сигнатурной справки
     tileCache.clearTileCache();
     vi.useRealTimers();
   });
